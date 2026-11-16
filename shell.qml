@@ -363,7 +363,7 @@ ShellRoot {
                         submap: root.submap
                     }
 
-                    // mpris（左: パネル、中: 再生/停止、右: Noson の special:sonos を出し入れ、ホイール: 音量）
+                    // mpris（左: パネル、中: 再生/停止、右: 音楽アプリの special:music を出し入れ、ホイール: 音量）
                     BarModule {
                         id: mediaModule
                         // 再生中 → 曲情報のあるプレイヤー の順で選ぶ
@@ -375,23 +375,28 @@ ShellRoot {
                         readonly property string title:
                             player ? [player.trackTitle, player.trackArtist].filter(s => s).join(" - ") : ""
 
-                        visible: player !== null && title !== ""
+                        // 再生中・一時停止中で曲情報がある時だけ曲名を出す。それ以外はアイコンだけ常に表示
+                        readonly property bool active: player !== null && title !== ""
                                  && player.playbackState !== MprisPlaybackState.Stopped
                         readonly property string playerIcon: {
                             const id = (player?.identity ?? "").toLowerCase();
                             return Theme.icons.players[id] ?? Theme.icons.players["default"];
                         }
-                        label: `${player?.isPlaying ? playerIcon : Theme.icons.paused} ${title}`
+                        label: active ? `${player.isPlaying ? playerIcon : Theme.icons.paused} ${title}`
+                                      : Theme.icons.players["default"]
                         maxTextWidth: 300
                         bg: Theme.media
-                        fg: Theme.mediaFg
+                        fg: active ? Theme.mediaFg : Theme.subtle
 
                         onClicked: button => {
-                            if (!player) return;
-                            if (button === Qt.LeftButton) win.toggle("media");
                             // Lua 設定の Hyprland では dispatch に Lua 式を渡す
-                            else if (button === Qt.RightButton) Hyprland.dispatch('hl.dsp.workspace.toggle_special("sonos")');
-                            else player.togglePlaying();
+                            const toggleMusic = () => Hyprland.dispatch('hl.dsp.workspace.toggle_special("music")');
+                            if (button === Qt.RightButton) toggleMusic();
+                            else if (button === Qt.LeftButton) {
+                                if (active) win.toggle("media");
+                                else toggleMusic();   // 何も再生していない時は音楽アプリを開く
+                            }
+                            else if (player) player.togglePlaying();
                         }
                         onScrolled: delta => {
                             if (player?.volumeSupported)

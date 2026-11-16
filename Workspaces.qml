@@ -50,8 +50,8 @@ Rectangle {
             delegate: WorkspaceButton {
                 required property HyprlandWorkspace modelData
                 workspace: modelData
-                // special:sonos（Noson の隠し場所）はバーに出さない
-                visible: modelData.monitor === root.monitor && modelData.name !== "special:magic" && modelData.name !== "special:sonos"
+                // special:music（音楽アプリの置き場所）はバーに出さない
+                visible: modelData.monitor === root.monitor && modelData.name !== "special:magic" && modelData.name !== "special:music"
             }
         }
 

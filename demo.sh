@@ -127,9 +127,9 @@ for t in blue rose orange lavender smoke legacy; do
 done
 bar theme "$THEME"; sleep 1.5
 
-# ── 6. Noson (hidden special workspace) ──
-d 'hl.dsp.workspace.toggle_special("sonos")'; sleep 2.5
-d 'hl.dsp.workspace.toggle_special("sonos")'; sleep 1.5
+# ── 6. music apps (hidden special workspace) ──
+d 'hl.dsp.workspace.toggle_special("music")'; sleep 2.5
+d 'hl.dsp.workspace.toggle_special("music")'; sleep 1.5
 
 # ── 7. back to workspace 1 and close the three kitty windows ──
 ws 1; sleep 1
