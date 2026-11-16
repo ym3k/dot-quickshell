@@ -19,7 +19,7 @@ PanelWindow {
     property int current: 0
     property var targetScreen: Quickshell.screens[0]
 
-    readonly property var modes: ["apps", "emoji", "run"]
+    readonly property var modes: ["apps", "files", "emoji", "run"]
 
     function openMode(m) {
         targetScreen = Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0];
@@ -27,11 +27,18 @@ PanelWindow {
         input.text = "";
         query = "";
         current = m === "run" ? -1 : 0;
+        if (m === "files") {
+            // 前回のフォルダを覚えておく。ただし 1 時間使わなかったらホームから
+            if (Date.now() - filesLastUsed > filesForgetMs) dir = home;
+            fileMessage = "";
+            listDir();
+        }
         visible = true;
         input.forceActiveFocus();
     }
 
     function close() {
+        if (mode === "files") filesLastUsed = Date.now();
         visible = false;
     }
 
@@ -274,8 +281,110 @@ PanelWindow {
         close();
     }
 
+    // ───────────── ファイル（簡易ファイルマネージャー） ─────────────
+    // Enter: フォルダなら中へ / ファイルなら xdg-open で既定のアプリで開く
+    // Backspace（入力が空のとき）: 上のフォルダへ / Ctrl+N: 入力した名前でフォルダを作る / Ctrl+H: 隠しファイルの表示切替
+    // Ctrl+S: 並び順の切替（更新日時の新しい順 ⇔ 名前順）
+    readonly property string home: Quickshell.env("HOME")
+    property string dir: home
+    property bool showHidden: false
+    property var entries: []          // [{ name, isDir, mtime }]
+    property string sortBy: "time"    // "time"（新しい順） | "name"（名前順、フォルダが先）
+    property real filesLastUsed: 0                    // Files モードを最後に使った時刻（ミリ秒）
+    readonly property real filesForgetMs: 60 * 60 * 1000   // これだけ使わなければ前回のフォルダを忘れる（1 時間）
+    property string fileMessage: ""
+
+    function shortPath(p) {
+        return p === home ? "~" : p.startsWith(home + "/") ? "~" + p.slice(home.length) : p;
+    }
+    function joinPath(a, b) {
+        return a === "/" ? "/" + b : a + "/" + b;
+    }
+    function parentOf(p) {
+        if (p === "/") return "/";
+        const i = p.lastIndexOf("/");
+        return i <= 0 ? "/" : p.slice(0, i);
+    }
+
+    function listDir() {
+        // 更新日時（UNIX 時刻）・種類（リンク先の種類）・名前をタブ区切りで
+        listProc.command = ["find", dir, "-mindepth", "1", "-maxdepth", "1", "-printf", "%T@\\t%Y\\t%f\\n"];
+        listProc.running = true;
+    }
+
+    function cd(p) {
+        dir = p;
+        input.text = "";
+        current = 0;
+        fileMessage = "";
+        listDir();
+    }
+
+    Process {
+        id: listProc
+        command: []
+        onExited: code => {
+            if (code !== 0 && root.dir !== root.home) root.cd(root.home);   // 前回のフォルダが無くなっていたらホームへ
+        }
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.entries = text.split("\n").filter(l => l !== "").map(l => {
+                    const [t, type, ...rest] = l.split("\t");
+                    return { name: rest.join("\t"), isDir: type === "d", mtime: parseFloat(t) };
+                });
+            }
+        }
+    }
+
+    readonly property var fileResults: {
+        if (mode !== "files") return [];
+        const q = query.trim().toLowerCase();
+        const list = entries.filter(e => (showHidden || !e.name.startsWith("."))
+                                      && (q === "" || e.name.toLowerCase().includes(q)));
+        if (sortBy === "time")
+            list.sort((a, b) => b.mtime - a.mtime);                       // 更新の新しい順
+        else
+            list.sort((a, b) => (b.isDir - a.isDir) || a.name.localeCompare(b.name));   // フォルダが先、名前順
+        // 先頭に ../（ルート以外、絞り込みをしていない時）
+        if (q === "" && dir !== "/") list.unshift({ name: "..", isDir: true, up: true });
+        return list;
+    }
+
+    function openEntry(e) {
+        if (!e) return;
+        if (e.up) { cd(parentOf(dir)); return; }
+        const p = joinPath(dir, e.name);
+        if (e.isDir) {
+            cd(p);
+        } else {
+            Quickshell.execDetached(["xdg-open", p]);   // mimeapps.list の既定アプリで開く
+            close();
+        }
+    }
+
+    function newFolder() {
+        const name = query.trim();
+        if (name === "" || name.includes("/")) {
+            fileMessage = "Type a folder name, then Ctrl+N";
+            return;
+        }
+        mkdirProc.command = ["mkdir", "--", joinPath(dir, name)];
+        mkdirProc.running = true;
+    }
+
+    Process {
+        id: mkdirProc
+        command: []
+        onExited: code => {
+            root.fileMessage = code === 0 ? "Created: " + root.query.trim() : "Could not create the folder";
+            input.text = "";
+            root.listDir();
+        }
+    }
+
     // ───────────── 共通 ─────────────
     readonly property int count: mode === "apps" ? appResults.length
+                               : mode === "files" ? fileResults.length
                                : mode === "emoji" ? emojiResults.length
                                : runResults.length
 
@@ -287,6 +396,7 @@ PanelWindow {
     function activate(shift) {
         if (mode === "apps" && current < 0) copyCalc();
         else if (mode === "apps") launchApp(appResults[current]);
+        else if (mode === "files") openEntry(fileResults[current]);
         else if (mode === "emoji") pickEmoji(emojiResults[current]);
         else runCommand(current >= 0 ? runResults[current] : input.text, shift);
     }
@@ -325,7 +435,7 @@ PanelWindow {
             RowLayout {
                 spacing: 4
                 Repeater {
-                    model: [["apps", "Apps"], ["emoji", "Emoji"], ["run", "Run"]]
+                    model: [["apps", "Apps"], ["files", "Files"], ["emoji", "Emoji"], ["run", "Run"]]
                     delegate: Rectangle {
                         required property var modelData
                         readonly property bool on: root.mode === modelData[0]
@@ -402,7 +512,12 @@ PanelWindow {
 
                     Keys.onPressed: e => {
                         const cols = emojiGrid.columns;
+                        const ctrl = e.modifiers & Qt.ControlModifier;
                         if (e.key === Qt.Key_Escape) root.close();
+                        else if (root.mode === "files" && ctrl && e.key === Qt.Key_N) root.newFolder();
+                        else if (root.mode === "files" && ctrl && e.key === Qt.Key_H) { root.showHidden = !root.showHidden; root.current = 0; }
+                        else if (root.mode === "files" && ctrl && e.key === Qt.Key_S) { root.sortBy = root.sortBy === "time" ? "name" : "time"; root.current = 0; }
+                        else if (root.mode === "files" && e.key === Qt.Key_Backspace && input.text === "") root.cd(root.parentOf(root.dir));
                         else if (e.key === Qt.Key_Tab) root.openMode(root.modes[(root.modes.indexOf(root.mode) + 1) % root.modes.length]);
                         else if (e.key === Qt.Key_Down) root.move(root.mode === "emoji" ? cols : 1);
                         else if (e.key === Qt.Key_Up) root.move(root.mode === "emoji" ? -cols : -1);
@@ -417,6 +532,7 @@ PanelWindow {
                         visible: input.text === ""
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.mode === "apps" ? "Search apps…  or calculate (12*34, sqrt(2)^3)"
+                            : root.mode === "files" ? "Filter…  (BS: up  Ctrl+N: new folder  Ctrl+H: hidden  Ctrl+S: sort)"
                             : root.mode === "emoji" ? "Search emoji (english)…"
                             : "Run in kitty + fish…   (Shift+Enter: keep open)"
                         color: Theme.subtle
@@ -525,6 +641,117 @@ PanelWindow {
                         hoverEnabled: true
                         onEntered: root.current = appRow.index
                         onClicked: root.launchApp(appRow.modelData)
+                    }
+                }
+            }
+
+            // ── ファイル ──
+            RowLayout {
+                visible: root.mode === "files"
+                Layout.fillWidth: true
+                spacing: 6
+
+                IconButton {
+                    text: "\uf062"    // 上のフォルダへ
+                    onClicked: root.cd(root.parentOf(root.dir))
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: root.shortPath(root.dir)
+                    elide: Text.ElideMiddle
+                    color: Theme.fg
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSize
+                    font.bold: true
+                }
+                Text {
+                    visible: root.fileMessage !== ""
+                    text: root.fileMessage
+                    color: Theme.subtle
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSize - 2
+                }
+                // 並び順の切替
+                Rectangle {
+                    implicitWidth: sortLabel.implicitWidth + 16
+                    implicitHeight: 26
+                    radius: Theme.radius
+                    color: sortMouse.containsMouse ? Theme.surfaceHover : Theme.surface
+                    Text {
+                        id: sortLabel
+                        anchors.centerIn: parent
+                        text: root.sortBy === "time" ? "Recent" : "Name"
+                        color: Theme.fg
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontSize - 2
+                    }
+                    MouseArea {
+                        id: sortMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: { root.sortBy = root.sortBy === "time" ? "name" : "time"; root.current = 0; }
+                    }
+                }
+                IconButton {
+                    text: root.showHidden ? "\uf06e" : "\uf070"   // 隠しファイル
+                    onClicked: { root.showHidden = !root.showHidden; root.current = 0; }
+                }
+                IconButton {
+                    text: "\udb80\ude57"    // 新しいフォルダ（入力欄の名前で作る）。Nerd Font (MDI) folder-plus
+                    onClicked: root.newFolder()
+                }
+            }
+
+            ListView {
+                id: fileList
+                visible: root.mode === "files"
+                Layout.fillWidth: true
+                implicitHeight: Math.min(Math.max(contentHeight, 34), 34 * 10)
+                clip: true
+                model: root.fileResults
+                currentIndex: root.current
+                onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
+                boundsBehavior: Flickable.StopAtBounds
+
+                delegate: Rectangle {
+                    id: fileRow
+                    required property var modelData
+                    required property int index
+                    width: fileList.width
+                    height: 34
+                    radius: Theme.radius
+                    color: index === root.current ? Theme.surfaceHover : "transparent"
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        spacing: 12
+
+                        Text {
+                            Layout.preferredWidth: 18
+                            horizontalAlignment: Text.AlignHCenter
+                            text: fileRow.modelData.up ? "\uf062" : fileRow.modelData.isDir ? "\uf07b" : "\uf15b"
+                            color: fileRow.modelData.isDir ? Theme.accent : Theme.subtle
+                            font.family: Theme.iconFontFamily
+                            font.pixelSize: Theme.fontSize + 1
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: fileRow.modelData.name + (fileRow.modelData.isDir ? "/" : "")
+                            elide: Text.ElideMiddle
+                            color: Theme.fg
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSize
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onEntered: root.current = fileRow.index
+                        onClicked: root.openEntry(fileRow.modelData)
                     }
                 }
             }
