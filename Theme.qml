@@ -64,6 +64,8 @@ Singleton {
             bar: "#bf2b303b", c: "#0fffffff", ch: "#24ffffff", fg: "#ffffff", sub: "#9aa5b1", outline: "#8064727d",
             p: "#2980b9", op: "#ffffff", pc: "#64727D", opc: "#ffffff", sc: "transparent", osc: "#ffffff",
             popup: "#f52b303b",
+            // hyprtoolkit（画面共有の選択画面など）用の不透明な色
+            toolkit: { background: "#2b303b", base: "#343a46", alternate_base: "#3d4452" },
             modules: {
                 wsFocused: "#64727D", wsFocusedFg: "#ffffff",
                 idle: "#2d3436", idleFg: "#ffffff", idleOn: "#ecf0f1", idleOnFg: "#2d3436",
@@ -107,6 +109,45 @@ Singleton {
         base = name;
         baseStore.setText(name);
         writeHyprBorder();
+        writeHyprToolkit();
+    }
+
+    // ── hyprtoolkit（Hyprland の画面共有の選択画面など）の配色をテーマに合わせる ──
+    // ~/.config/hypr/hyprtoolkit.conf を書き出す。次にそのアプリを開いた時から反映される
+    readonly property string toolkitFont: "Ubuntu Mono"
+    // 文字の大きさ（hyprtoolkit の既定: h1 19 / h2 15 / h3 13 / 本文 11 / 小 10）
+    readonly property var toolkitSizes: ({ h1: 19, h2: 15, h3: 13, font: 11, small: 10 })
+
+    // "#AARRGGBB" / "#RRGGBB" → hyprlang の "0xFFRRGGBB"（不透明）
+    function tkColor(c) {
+        const h = String(c).replace("#", "");
+        return "0xFF" + h.slice(-6).toUpperCase();
+    }
+
+    function writeHyprToolkit() {
+        const t = b.toolkit ?? {};
+        toolkitFile.setText(`# Quickshell のテーマ切り替えで自動生成（手で編集しない）
+background = ${tkColor(t.background ?? b.bar)}
+base = ${tkColor(t.base ?? b.c)}
+alternate_base = ${tkColor(t.alternate_base ?? b.ch)}
+text = ${tkColor(b.fg)}
+bright_text = 0xFFFFFFFF
+accent = ${tkColor(b.p)}
+accent_secondary = ${tkColor(b.pc)}
+font_family = ${toolkitFont}
+font_family_monospace = ${toolkitFont}
+h1_size = ${toolkitSizes.h1}
+h2_size = ${toolkitSizes.h2}
+h3_size = ${toolkitSizes.h3}
+font_size = ${toolkitSizes.font}
+small_font_size = ${toolkitSizes.small}
+`);
+    }
+
+    FileView {
+        id: toolkitFile
+        path: Quickshell.env("HOME") + "/.config/hypr/hyprtoolkit.conf"
+        printErrors: false
     }
 
     // ── Hyprland のウィンドウ枠（アクティブ）をテーマに合わせる ──
@@ -156,6 +197,7 @@ return { colors = { "${c[0]}", "${c[1]}" }, angle = 45 }
         onLoaded: {
             const v = text().trim();
             if (theme.bases[v]) theme.base = v;
+            theme.writeHyprToolkit();
         }
     }
 
