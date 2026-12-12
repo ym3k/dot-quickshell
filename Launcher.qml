@@ -21,12 +21,25 @@ PanelWindow {
 
     readonly property var modes: ["apps", "files", "emoji", "run"]
 
+    // マウスのホバーで選択を変えるのは、ポインタが実際に動いた時だけ。
+    // 開いた瞬間や、入力で一覧が動いてポインタの下の候補が変わっただけの時は、選択を変えない
+    property point lastPointer: Qt.point(-1, -1)
+
+    function hoverSelect(item, mouse, index) {
+        const p = item.mapToItem(null, mouse.x, mouse.y);   // 画面上の位置（一覧が動いても変わらない）
+        const moved = lastPointer.x >= 0
+                   && (Math.abs(p.x - lastPointer.x) > 0.5 || Math.abs(p.y - lastPointer.y) > 0.5);
+        lastPointer = p;
+        if (moved) current = index;
+    }
+
     function openMode(m) {
         targetScreen = Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0];
         mode = m;
         input.text = "";
         query = "";
         current = m === "run" ? -1 : 0;
+        lastPointer = Qt.point(-1, -1);   // ポインタの位置を忘れる（開いた瞬間のホバーで選択を変えない）
         if (m === "files") {
             // 前回のフォルダを覚えておく。ただし 1 時間使わなかったらホームから
             if (Date.now() - filesLastUsed > filesForgetMs) dir = home;
@@ -583,7 +596,7 @@ PanelWindow {
                 MouseArea {
                     anchors.fill: parent
                     hoverEnabled: true
-                    onEntered: root.current = -1
+                    onPositionChanged: mouse => root.hoverSelect(parent, mouse, -1)
                     onClicked: root.copyCalc()
                 }
             }
@@ -639,7 +652,7 @@ PanelWindow {
                     MouseArea {
                         anchors.fill: parent
                         hoverEnabled: true
-                        onEntered: root.current = appRow.index
+                        onPositionChanged: mouse => root.hoverSelect(parent, mouse, appRow.index)
                         onClicked: root.launchApp(appRow.modelData)
                     }
                 }
@@ -750,7 +763,7 @@ PanelWindow {
                     MouseArea {
                         anchors.fill: parent
                         hoverEnabled: true
-                        onEntered: root.current = fileRow.index
+                        onPositionChanged: mouse => root.hoverSelect(parent, mouse, fileRow.index)
                         onClicked: root.openEntry(fileRow.modelData)
                     }
                 }
@@ -788,7 +801,7 @@ PanelWindow {
                     MouseArea {
                         anchors.fill: parent
                         hoverEnabled: true
-                        onEntered: root.current = cell.index
+                        onPositionChanged: mouse => root.hoverSelect(parent, mouse, cell.index)
                         onClicked: root.pickEmoji(cell.modelData)
                     }
                 }
@@ -839,7 +852,7 @@ PanelWindow {
                     MouseArea {
                         anchors.fill: parent
                         hoverEnabled: true
-                        onEntered: root.current = runRow.index
+                        onPositionChanged: mouse => root.hoverSelect(parent, mouse, runRow.index)
                         acceptedButtons: Qt.LeftButton
                         onClicked: e => root.runCommand(runRow.modelData, e.modifiers & Qt.ShiftModifier)
                     }
