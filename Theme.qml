@@ -156,6 +156,32 @@ small_font_size = ${toolkitSizes.small}
     readonly property var defaultBorder: ["rgba(33ccffee)", "rgba(00ff99ee)"]
     property bool syncBorder: true
 
+    // ── Hyprland のアニメーションのオン/オフ ──
+    // ~/.config/hypr/qs-animations.lua を書き出し、hyprctl reload で反映する
+    property bool hyprAnimations: true
+
+    function setHyprAnimations(on) {
+        hyprAnimations = on;
+        animStore.setText(on ? "on" : "off");
+        animFile.setText(`-- Quickshell のテーマメニューで自動生成（手で編集しない）
+return ${on ? "true" : "false"}
+`);
+        borderReload.restart();   // 書き込みが終わってから hyprctl reload
+    }
+
+    FileView {
+        id: animStore
+        path: Quickshell.statePath("hypr-animations")
+        printErrors: false
+        onLoaded: theme.hyprAnimations = text().trim() !== "off"
+    }
+
+    FileView {
+        id: animFile
+        path: Quickshell.env("HOME") + "/.config/hypr/qs-animations.lua"
+        printErrors: false
+    }
+
     function setSyncBorder(on) {
         syncBorder = on;
         syncStore.setText(on ? "on" : "off");

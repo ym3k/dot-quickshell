@@ -137,4 +137,57 @@ ColumnLayout {
             onClicked: Theme.setSyncBorder(!Theme.syncBorder)   // メニューは閉じない
         }
     }
+
+    // ── Hyprland のアニメーション ──
+    Rectangle {
+        Layout.fillWidth: true
+        implicitHeight: 30
+        radius: Theme.radius
+        color: animMouse.containsMouse ? Theme.surfaceHover : "transparent"
+        Behavior on color { ColorAnimation { duration: Theme.animMs } }
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 10
+            anchors.rightMargin: 10
+            spacing: 10
+
+            Text {
+                Layout.fillWidth: true
+                text: "Animations"
+                color: Theme.fg
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSize
+            }
+
+            // スイッチ（オン: Hyprland のアニメーションを使う / オフ: 使わない）
+            Rectangle {
+                id: animSw
+                readonly property bool on: Theme.hyprAnimations
+                implicitWidth: 32
+                implicitHeight: 18
+                radius: 9
+                color: on ? Theme.accent : Theme.surfaceHover
+                Behavior on color { ColorAnimation { duration: Theme.animMs } }
+
+                Rectangle {
+                    width: 12
+                    height: 12
+                    radius: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: animSw.on ? parent.width - width - 3 : 3
+                    color: animSw.on ? Theme.onAccent : Theme.subtle
+                    Behavior on x { NumberAnimation { duration: Theme.animMs } }
+                }
+            }
+        }
+
+        MouseArea {
+            id: animMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: Theme.setHyprAnimations(!Theme.hyprAnimations)   // メニューは閉じない
+        }
+    }
 }

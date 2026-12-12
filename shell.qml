@@ -281,6 +281,9 @@ ShellRoot {
         }
     }
 
+    // 電源ダイアログ（qs ipc call power open）
+    PowerDialog {}
+
     // ランチャー（Mod+D / Mod+Alt+D / Mod+Shift+D。hyprland から qs ipc で呼ぶ）
     Launcher {}
 
